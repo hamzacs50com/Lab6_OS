@@ -5,6 +5,7 @@
 #include <queue>
 using namespace std;
 
+// Struct representing each process (service holds initial priority for Aging)
 struct Process {
     char name;
     int arrive;
@@ -13,6 +14,7 @@ struct Process {
     int finish;
 };
 
+// 1. First Come First Serve (FCFS)
 void fcfs(vector<Process> &p, vector<vector<int>> &m, int n, int last) {
     for (int t = 0; t < last; t++) {
         for (int i = 0; i < n; i++) {
@@ -27,6 +29,7 @@ void fcfs(vector<Process> &p, vector<vector<int>> &m, int n, int last) {
     }
 }
 
+// 2. Round Robin (RR) with quantum q
 void rr(vector<Process> &p, vector<vector<int>> &m, int n, int last, int q) {
     queue<int> ready;
     int run = -1;
@@ -58,6 +61,7 @@ void rr(vector<Process> &p, vector<vector<int>> &m, int n, int last, int q) {
     }
 }
 
+// 3. Shortest Process Next (SPN) - non-preemptive
 void spn(vector<Process> &p, vector<vector<int>> &m, int n, int last) {
     int run = -1;
 
@@ -81,6 +85,7 @@ void spn(vector<Process> &p, vector<vector<int>> &m, int n, int last) {
     }
 }
 
+// 4. Shortest Remaining Time (SRT) - preemptive
 void srt(vector<Process> &p, vector<vector<int>> &m, int n, int last) {
     for (int t = 0; t < last; t++) {
         int run = -1;
@@ -99,6 +104,191 @@ void srt(vector<Process> &p, vector<vector<int>> &m, int n, int last) {
     }
 }
 
+// 5. Highest Response Ratio Next (HRRN) - non-preemptive
+void hrrn(vector<Process> &p, vector<vector<int>> &m, int n, int last) {
+    int run = -1;
+
+    for (int t = 0; t < last; t++) {
+        if (run == -1) {
+            double best = -1.0;
+            for (int i = 0; i < n; i++) {
+                if (p[i].arrive <= t && p[i].left > 0) {
+                    int wait = t - p[i].arrive;
+                    double ratio = (double)(wait + p[i].service) / p[i].service;
+                    if (run == -1 || ratio > best) {
+                        best = ratio;
+                        run = i;
+                    }
+                }
+            }
+        }
+        if (run != -1) {
+            m[run][t] = 2;
+            p[run].left--;
+            if (p[run].left == 0) {
+                p[run].finish = t + 1;
+                run = -1;
+            }
+        }
+    }
+}
+
+// 6. Feedback with q=1 for all levels (FB-1)
+void fb1(vector<Process> &p, vector<vector<int>> &m, int n, int last) {
+    vector<queue<int>> ready(last + 1);
+    int run = -1;
+    int lvl = 0;
+
+    for (int t = 0; t < last; t++) {
+        // Push newly arrived processes into level 0
+        for (int i = 0; i < n; i++) {
+            if (p[i].arrive == t)
+                ready[0].push(i);
+        }
+
+        // Demote previous process only if another process is waiting
+        if (run != -1) {
+            bool any = false;
+            for (int k = 0; k < (int)ready.size(); k++) {
+                if (!ready[k].empty()) {
+                    any = true;
+                    break;
+                }
+            }
+            if (any)
+                ready[lvl + 1].push(run);
+            else
+                ready[lvl].push(run);
+            run = -1;
+        }
+
+        // Pick from the highest-priority non-empty queue
+        for (int k = 0; k < (int)ready.size(); k++) {
+            if (!ready[k].empty()) {
+                run = ready[k].front();
+                ready[k].pop();
+                lvl = k;
+                break;
+            }
+        }
+
+        if (run != -1) {
+            m[run][t] = 2;
+            p[run].left--;
+            if (p[run].left == 0) {
+                p[run].finish = t + 1;
+                run = -1;
+            }
+        }
+    }
+}
+
+// 7. Feedback with q=2^i for level i (FB-2i)
+void fb2i(vector<Process> &p, vector<vector<int>> &m, int n, int last) {
+    vector<queue<int>> ready(last + 1);
+    int run = -1;
+    int lvl = 0;
+    int time = 0;
+    int q = 1;
+
+    for (int t = 0; t < last; t++) {
+        for (int i = 0; i < n; i++) {
+            if (p[i].arrive == t)
+                ready[0].push(i);
+        }
+
+        // Reschedule only when the current level's quantum expires
+        if (run != -1 && time == q) {
+            bool any = false;
+            for (int k = 0; k < (int)ready.size(); k++) {
+                if (!ready[k].empty()) {
+                    any = true;
+                    break;
+                }
+            }
+            if (any)
+                ready[lvl + 1].push(run);
+            else
+                ready[lvl].push(run);
+            run = -1;
+        }
+
+        if (run == -1) {
+            for (int k = 0; k < (int)ready.size(); k++) {
+                if (!ready[k].empty()) {
+                    run = ready[k].front();
+                    ready[k].pop();
+                    lvl = k;
+                    time = 0;
+                    q = (lvl < 30) ? (1 << lvl) : last;
+                    break;
+                }
+            }
+        }
+
+        if (run != -1) {
+            m[run][t] = 2;
+            p[run].left--;
+            time++;
+            if (p[run].left == 0) {
+                p[run].finish = t + 1;
+                run = -1;
+            }
+        }
+    }
+}
+
+// 8. Aging (Xinu-style priority scheduling with quantum q)
+void aging(vector<Process> &p, vector<vector<int>> &m, int n, int last, int q) {
+    vector<int> ready;
+    vector<int> prio(n);
+    for (int i = 0; i < n; i++)
+        prio[i] = p[i].service;
+
+    int run = -1;
+    int time = 0;
+
+    for (int t = 0; t < last; t++) {
+        for (int i = 0; i < n; i++) {
+            if (p[i].arrive == t)
+                ready.push_back(i);
+        }
+
+        if (run == -1 || time == q) {
+            // Reset running process to its initial priority
+            if (run != -1)
+                prio[run] = p[run].service;
+
+            // Age all ready processes by 1
+            for (int i = 0; i < (int)ready.size(); i++)
+                prio[ready[i]]++;
+
+            if (run != -1) {
+                ready.push_back(run);
+                run = -1;
+            }
+
+            // Pick highest priority (earliest in ready list breaks ties)
+            if (!ready.empty()) {
+                int bestIdx = 0;
+                for (int i = 1; i < (int)ready.size(); i++) {
+                    if (prio[ready[i]] > prio[ready[bestIdx]])
+                        bestIdx = i;
+                }
+                run = ready[bestIdx];
+                ready.erase(ready.begin() + bestIdx);
+                time = 0;
+            }
+        }
+
+        if (run != -1) {
+            m[run][t] = 2;
+            time++;
+        }
+    }
+}
+
+// Print timeline trace
 void trace(vector<Process> &p, vector<vector<int>> &m, int n, int last, string title) {
     cout << title;
     for (int i = title.length(); i < 6; i++)
@@ -140,6 +330,7 @@ void trace(vector<Process> &p, vector<vector<int>> &m, int n, int last, string t
     cout << endl << endl;
 }
 
+// Print statistics table
 void stats(vector<Process> &p, int n, string title) {
     double sumTurn = 0;
     double sumNorm = 0;
@@ -259,6 +450,23 @@ int main() {
         case 4:
             title = "SRT";
             srt(p, m, n, last);
+            break;
+        case 5:
+            title = "HRRN";
+            hrrn(p, m, n, last);
+            break;
+        case 6:
+            title = "FB-1";
+            fb1(p, m, n, last);
+            break;
+        case 7:
+            title = "FB-2i";
+            fb2i(p, m, n, last);
+            break;
+        case 8:
+            q = stoi(part.substr(2));
+            title = "Aging";
+            aging(p, m, n, last, q);
             break;
         default:
             continue;
