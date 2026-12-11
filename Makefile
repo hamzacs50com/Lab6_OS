@@ -4,7 +4,7 @@ TARGET = lab6
 
 all: $(TARGET)
 
-$(TARGET): main.cpp
+$(TARGET): main1.cpp
 	$(CXX) $(CXXFLAGS) main1.cpp -o $(TARGET)
 
 clean:
